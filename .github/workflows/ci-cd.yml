@@ -1,4 +1,4 @@
-name: CI/CD Pipeline
+name: CI Pipeline
 
 on:
   push:
@@ -24,23 +24,5 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run unit tests
-        env:
-          GROQ_API_KEY: "test_dummy_key_for_ci"
-          GROQ_MODEL: "groq/openai/gpt-oss-20b"
-        run: python -m pytest -v
-
-  deploy:
-    needs: test
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger deployment webhook
-        env:
-          DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
         run: |
-          if [ -n "$DEPLOY_HOOK_URL" ]; then
-            curl -fsSL -X POST "$DEPLOY_HOOK_URL"
-            echo "Deployment triggered."
-          else
-            echo "No DEPLOY_HOOK_URL secret set; skipping remote deploy step."
-          fi
+          pytest -v
