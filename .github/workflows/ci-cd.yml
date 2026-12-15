@@ -27,7 +27,7 @@ jobs:
         env:
           GROQ_API_KEY: "test_dummy_key_for_ci"
           GROQ_MODEL: "groq/openai/gpt-oss-20b"
-        run: pytest -v
+        run: python -m pytest -v
 
   deploy:
     needs: test
