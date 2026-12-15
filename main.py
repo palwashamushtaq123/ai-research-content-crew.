@@ -22,7 +22,7 @@ GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 def _get_config_value(key_name: str, default: str = "") -> str:
-    """Read config from Streamlit secrets (if running in Streamlit) or environment/.env."""
+    """Read config from Streamlit secrets (if available) or environment/.env."""
     try:
         import streamlit as st
 
@@ -43,7 +43,7 @@ def get_groq_keys() -> list[str]:
         if val and val not in keys:
             keys.append(val)
     if not keys:
-        raise ValueError("Missing GROQ_API_KEY_1 / GROQ_API_KEY_2 in .env or Streamlit Secrets.")
+        raise ValueError("Missing GROQ_API_KEY_1 / GROQ_API_KEY_2 in Streamlit Secrets or .env.")
     return keys
 
 
@@ -153,169 +153,4 @@ def run_content_crew(topic: str, audience: str = "General Tech & Business Reader
     """Run all 5 agents sequentially with 2-key rotation."""
     keys = get_groq_keys()
     primary_model = _get_config_value("GROQ_MODEL", "openai/gpt-oss-20b")
-    fallback_model = _get_config_value("GROQ_FALLBACK_MODEL", "llama-3.3-70b-versatile")
-    key_idx = 0
-
-    search_notes = web_search(topic)
-
-    # 1. Research Agent
-    research, key_idx = _call_groq(
-        system_prompt="You are a Research Agent. Extract concise key findings, stats, real-world examples, challenges, and source URLs.",
-        user_prompt=f"Topic: {topic}\nWeb Search Results:\n{search_notes}\n\nCreate a structured research brief.",
-        keys=keys,
-        start_key_idx=key_idx,
-        primary_model=primary_model,
-        fallback_model=fallback_model,
-    )
-    time.sleep(1.5)
-
-    # 2. Content Strategist Agent
-    strategy, key_idx = _call_groq(
-        system_prompt="You are a Content Strategist Agent. Identify target audience needs, angle, and a numbered section outline.",
-        user_prompt=f"Topic: {topic}\nAudience: {audience}\nResearch:\n{research[:1800]}",
-        keys=keys,
-        start_key_idx=key_idx,
-        primary_model=primary_model,
-        fallback_model=fallback_model,
-    )
-    time.sleep(1.5)
-
-    # 3. Content Writer Agent
-    draft, key_idx = _call_groq(
-        system_prompt="You are a Content Writer Agent. Write a clear, structured Markdown article following the outline and research.",
-        user_prompt=f"Topic: {topic}\nAudience: {audience}\nStrategy:\n{strategy[:1600]}\nResearch:\n{research[:1600]}",
-        keys=keys,
-        start_key_idx=key_idx,
-        primary_model=primary_model,
-        fallback_model=fallback_model,
-    )
-    time.sleep(1.5)
-
-    # 4. Editor & Fact-Checker Agent
-    final_article, key_idx = _call_groq(
-        system_prompt="You are an Editor & Fact-Checker Agent. Improve clarity, grammar, and factual alignment with research; add 'Fact-Check & Editorial Notes'.",
-        user_prompt=f"Research:\n{research[:1600]}\n\nDraft:\n{draft[:2800]}",
-        keys=keys,
-        start_key_idx=key_idx,
-        primary_model=primary_model,
-        fallback_model=fallback_model,
-    )
-    time.sleep(1.5)
-
-    # 5. SEO Agent
-    seo, key_idx = _call_groq(
-        system_prompt="You are an SEO Agent. Generate an SEO title (<=65 chars), meta description (140-160 chars), keywords, and suggested H2/H3 headings.",
-        user_prompt=f"Topic: {topic}\nArticle:\n{final_article[:2200]}",
-        keys=keys,
-        start_key_idx=key_idx,
-        primary_model=primary_model,
-        fallback_model=fallback_model,
-    )
-
-    return {
-        "topic": topic,
-        "audience": audience,
-        "research": research,
-        "strategy": strategy,
-        "draft": draft,
-        "final_article": final_article,
-        "seo": seo,
-    }
-
-
-# FastAPI app (keeps existing endpoints & tests working)
-app = FastAPI(title="AI-Powered Research & Content Creation Crew", version="1.0.0")
-
-if STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-
-class ContentRequest(BaseModel):
-    topic: str = Field(..., min_length=2, max_length=200)
-    audience: str = Field(default="General Tech & Business Readers", min_length=2, max_length=120)
-
-
-@app.get("/health")
-def health_check() -> dict:
-    return {"status": "ok"}
-
-
-@app.get("/")
-def serve_ui():
-    for candidate in (TEMPLATES_DIR / "index.html", STATIC_DIR / "index.html"):
-        if candidate.exists():
-            return FileResponse(str(candidate))
-    return {"message": "Content Crew API is running. Send POST /api/generate with {'topic': '...'}"}
-
-
-@app.post("/api/generate")
-def generate_content(payload: ContentRequest) -> dict:
-    try:
-        result = run_content_crew(topic=payload.topic.strip(), audience=payload.audience.strip())
-        report_md = build_final_report(result)
-        safe_slug = "".join(c.lower() if c.isalnum() else "-" for c in payload.topic.strip()).strip("-")[:50] or "report"
-        report_path = REPORTS_DIR / f"{safe_slug}.md"
-        report_path.write_text(report_md, encoding="utf-8")
-        return {
-            **result,
-            "report_markdown": report_md,
-            "report_file": str(report_path.name),
-        }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Pipeline error: {exc}") from exc
-
-
-@app.get("/api/reports/{filename}", response_class=PlainTextResponse)
-def download_report(filename: str) -> str:
-    safe_name = Path(filename).name
-    target = REPORTS_DIR / safe_name
-    if not target.exists() or target.suffix != ".md":
-        raise HTTPException(status_code=404, detail="Report not found")
-    return target.read_text(encoding="utf-8")
-
-
-# Streamlit UI inside the same main.py
-def render_streamlit_ui() -> None:
-    import streamlit as st
-
-    if STATIC_DIR.exists() and (STATIC_DIR / "style.css").exists():
-        css_text = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
-        st.markdown(f"<style>{css_text}</style>", unsafe_allow_html=True)
-
-    st.set_page_config(page_title="AI Research & Content Creation Crew", layout="wide")
-    st.title("AI-Powered Research & Content Creation Crew")
-    st.caption("5 Agents: Research • Content Strategist • Content Writer • Editor & Fact-Checker • SEO")
-
-    topic = st.text_input("Topic", value="Impact of Artificial Intelligence in Healthcare")
-    audience = st.text_input("Target Audience", value="Healthcare & Tech Decision Makers")
-
-    if st.button("Generate Report", type="primary"):
-        if not topic.strip():
-            st.warning("Please enter a topic.")
-            return
-        with st.spinner("Running 5 agents with 2-key rotation..."):
-            try:
-                result = run_content_crew(topic=topic.strip(), audience=audience.strip())
-                report_md = build_final_report(result)
-                st.success("Report generated successfully.")
-                st.download_button(
-                    label="Download Final Markdown Report",
-                    data=report_md,
-                    file_name="research_content_report.md",
-                    mime="text/markdown",
-                )
-                st.markdown(report_md)
-            except Exception as exc:
-                st.error(f"Error: {exc}")
-
-
-# When run via `streamlit run main.py`, Streamlit executes top-level code inside a script context
-try:
-    from streamlit.runtime.scriptrunner import get_script_run_ctx
-
-    if get_script_run_ctx() is not None:
-        render_streamlit_ui()
-except Exception:
-    pass
+    fallback_model = _get_
