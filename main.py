@@ -325,13 +325,6 @@ def render_streamlit_ui() -> None:
                 st.exception(exc)
 
 
-if __name__ == "__main__" or os.getenv("STREAMLIT_SERVER_RUN_ON_SAVE") is not None or os.getenv("STREAMLIT_RUNTIME"):
+# Streamlit Community Cloud executes `main.py` as `__main__`; when imported by uvicorn/pytest `__name__` is `"main"`
+if __name__ == "__main__":
     render_streamlit_ui()
-else:
-    try:
-        from streamlit.runtime.scriptrunner import get_script_run_ctx
-
-        if get_script_run_ctx() is not None:
-            render_streamlit_ui()
-    except Exception:
-        pass
