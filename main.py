@@ -22,7 +22,10 @@ try:
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 except Exception:
     REPORTS_DIR = Path("/tmp/outputs")
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -32,7 +35,7 @@ def _get_config_value(key_name: str, default: str = "") -> str:
     try:
         import streamlit as st
 
-        if key_name in st.secrets:
+        if hasattr(st, "secrets") and key_name in st.secrets:
             val = str(st.secrets[key_name]).strip()
             if val:
                 return val
@@ -164,6 +167,7 @@ def run_content_crew(topic: str, audience: str = "General Tech & Business Reader
 
     search_notes = web_search(topic)
 
+    # 1. Research Agent
     research, key_idx = _call_groq(
         system_prompt="You are a Research Agent. Extract concise key findings, stats, real-world examples, challenges, and source URLs.",
         user_prompt=f"Topic: {topic}\nWeb Search Results:\n{search_notes}\n\nCreate a structured research brief.",
@@ -174,6 +178,7 @@ def run_content_crew(topic: str, audience: str = "General Tech & Business Reader
     )
     time.sleep(1.5)
 
+    # 2. Content Strategist Agent
     strategy, key_idx = _call_groq(
         system_prompt="You are a Content Strategist Agent. Identify target audience needs, angle, and a numbered section outline.",
         user_prompt=f"Topic: {topic}\nAudience: {audience}\nResearch:\n{research[:1800]}",
@@ -184,6 +189,7 @@ def run_content_crew(topic: str, audience: str = "General Tech & Business Reader
     )
     time.sleep(1.5)
 
+    # 3. Content Writer Agent
     draft, key_idx = _call_groq(
         system_prompt="You are a Content Writer Agent. Write a clear, structured Markdown article following the outline and research.",
         user_prompt=f"Topic: {topic}\nAudience: {audience}\nStrategy:\n{strategy[:1600]}\nResearch:\n{research[:1600]}",
@@ -194,6 +200,7 @@ def run_content_crew(topic: str, audience: str = "General Tech & Business Reader
     )
     time.sleep(1.5)
 
+    # 4. Editor & Fact-Checker Agent
     final_article, key_idx = _call_groq(
         system_prompt="You are an Editor & Fact-Checker Agent. Improve clarity, grammar, and factual alignment with research; add 'Fact-Check & Editorial Notes'.",
         user_prompt=f"Research:\n{research[:1600]}\n\nDraft:\n{draft[:2800]}",
@@ -204,6 +211,7 @@ def run_content_crew(topic: str, audience: str = "General Tech & Business Reader
     )
     time.sleep(1.5)
 
+    # 5. SEO Agent
     seo, key_idx = _call_groq(
         system_prompt="You are an SEO Agent. Generate an SEO title (<=65 chars), meta description (140-160 chars), keywords, and suggested H2/H3 headings.",
         user_prompt=f"Topic: {topic}\nArticle:\n{final_article[:2200]}",
@@ -259,7 +267,10 @@ def generate_content(payload: ContentRequest) -> dict:
         report_md = build_final_report(result)
         safe_slug = "".join(c.lower() if c.isalnum() else "-" for c in payload.topic.strip()).strip("-")[:50] or "report"
         report_path = REPORTS_DIR / f"{safe_slug}.md"
-        report_path.write_text(report_md, encoding="utf-8")
+        try:
+            report_path.write_text(report_md, encoding="utf-8")
+        except Exception:
+            pass
         return {
             **result,
             "report_markdown": report_md,
@@ -281,6 +292,15 @@ def download_report(filename: str) -> str:
 
 
 def _is_streamlit_runtime() -> bool:
+    if "uvicorn" in " ".join(sys.argv).lower() or "pytest" in " ".join(sys.argv).lower():
+        return False
+    try:
+        from streamlit import runtime
+
+        if runtime.exists():
+            return True
+    except Exception:
+        pass
     try:
         from streamlit.runtime.scriptrunner import get_script_run_ctx
 
@@ -300,18 +320,18 @@ def render_streamlit_ui() -> None:
     except Exception:
         pass
 
-    st.title("AI-Powered Research & Content Creation Crew")
-    st.caption("5 Agents: Research • Content Strategist • Content Writer • Editor & Fact-Checker • SEO")
+    try:
+        st.title("AI-Powered Research & Content Creation Crew")
+        st.caption("5 Agents: Research • Content Strategist • Content Writer • Editor & Fact-Checker • SEO")
 
-    topic = st.text_input("Topic", value="Impact of Artificial Intelligence in Healthcare")
-    audience = st.text_input("Target Audience", value="Healthcare & Tech Decision Makers")
+        topic = st.text_input("Topic", value="Impact of Artificial Intelligence in Healthcare")
+        audience = st.text_input("Target Audience", value="Healthcare & Tech Decision Makers")
 
-    if st.button("Generate Report", type="primary"):
-        if not topic.strip():
-            st.warning("Please enter a topic.")
-            return
-        with st.spinner("Running 5 agents with 2-key rotation..."):
-            try:
+        if st.button("Generate Report", type="primary"):
+            if not topic.strip():
+                st.warning("Please enter a topic.")
+                return
+            with st.spinner("Running 5 agents with 2-key rotation..."):
                 result = run_content_crew(topic=topic.strip(), audience=audience.strip())
                 report_md = build_final_report(result)
                 st.success("Report generated successfully.")
@@ -322,8 +342,9 @@ def render_streamlit_ui() -> None:
                     mime="text/markdown",
                 )
                 st.markdown(report_md)
-            except Exception as exc:
-                st.error(f"Error: {exc}")
+    except Exception as exc:
+        st.error("App error occurred:")
+        st.exception(exc)
 
 
 if _is_streamlit_runtime():
