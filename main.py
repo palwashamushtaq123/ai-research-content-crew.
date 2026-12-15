@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 import os
 from pathlib import Path
-import sys
 import time
 
 from dotenv import load_dotenv
@@ -35,7 +34,7 @@ def _get_config_value(key_name: str, default: str = "") -> str:
     try:
         import streamlit as st
 
-        if hasattr(st, "secrets") and key_name in st.secrets:
+        if key_name in st.secrets:
             val = str(st.secrets[key_name]).strip()
             if val:
                 return val
@@ -291,27 +290,6 @@ def download_report(filename: str) -> str:
     return target.read_text(encoding="utf-8")
 
 
-def _is_streamlit_runtime() -> bool:
-    if "uvicorn" in " ".join(sys.argv).lower() or "pytest" in " ".join(sys.argv).lower():
-        return False
-    try:
-        from streamlit import runtime
-
-        if runtime.exists():
-            return True
-    except Exception:
-        pass
-    try:
-        from streamlit.runtime.scriptrunner import get_script_run_ctx
-
-        if get_script_run_ctx() is not None:
-            return True
-    except Exception:
-        pass
-    argv0 = os.path.basename(sys.argv[0]).lower() if sys.argv else ""
-    return "streamlit" in argv0
-
-
 def render_streamlit_ui() -> None:
     import streamlit as st
 
@@ -320,18 +298,18 @@ def render_streamlit_ui() -> None:
     except Exception:
         pass
 
-    try:
-        st.title("AI-Powered Research & Content Creation Crew")
-        st.caption("5 Agents: Research • Content Strategist • Content Writer • Editor & Fact-Checker • SEO")
+    st.title("AI-Powered Research & Content Creation Crew")
+    st.caption("5 Agents: Research • Content Strategist • Content Writer • Editor & Fact-Checker • SEO")
 
-        topic = st.text_input("Topic", value="Impact of Artificial Intelligence in Healthcare")
-        audience = st.text_input("Target Audience", value="Healthcare & Tech Decision Makers")
+    topic = st.text_input("Topic", value="Impact of Artificial Intelligence in Healthcare")
+    audience = st.text_input("Target Audience", value="Healthcare & Tech Decision Makers")
 
-        if st.button("Generate Report", type="primary"):
-            if not topic.strip():
-                st.warning("Please enter a topic.")
-                return
-            with st.spinner("Running 5 agents with 2-key rotation..."):
+    if st.button("Generate Report", type="primary"):
+        if not topic.strip():
+            st.warning("Please enter a topic.")
+            return
+        with st.spinner("Running 5 agents with 2-key rotation..."):
+            try:
                 result = run_content_crew(topic=topic.strip(), audience=audience.strip())
                 report_md = build_final_report(result)
                 st.success("Report generated successfully.")
@@ -342,10 +320,18 @@ def render_streamlit_ui() -> None:
                     mime="text/markdown",
                 )
                 st.markdown(report_md)
-    except Exception as exc:
-        st.error("App error occurred:")
-        st.exception(exc)
+            except Exception as exc:
+                st.error("App error occurred:")
+                st.exception(exc)
 
 
-if _is_streamlit_runtime():
+if __name__ == "__main__" or os.getenv("STREAMLIT_SERVER_RUN_ON_SAVE") is not None or os.getenv("STREAMLIT_RUNTIME"):
     render_streamlit_ui()
+else:
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx() is not None:
+            render_streamlit_ui()
+    except Exception:
+        pass
