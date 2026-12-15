@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Research &amp; Content Creation Crew</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="card">
+    <h1>AI-Powered Research &amp; Content Creation Crew</h1>
+    <p>Enter a topic to run Research, Strategy, Writing, Editing/Fact-Checking, and SEO agents.</p>
+
+    <label for="topic">Topic</label>
+    <input id="topic" type="text" value="Impact of Artificial Intelligence in Healthcare" />
+
+    <label for="audience">Target Audience</label>
+    <input id="audience" type="text" value="Healthcare &amp; Tech Decision Makers" />
+
+    <button id="runBtn" onclick="runCrew()">Generate Report</button>
+    <p id="status"></p>
+  </div>
+
+  <div class="card" id="outputCard" style="display: none;">
+    <h2>Final Consolidated Report</h2>
+    <pre id="reportBox"></pre>
+  </div>
+
+  <script>
+    async function runCrew() {
+      const topic = document.getElementById("topic").value.trim();
+      const audience = document.getElementById("audience").value.trim();
+      const btn = document.getElementById("runBtn");
+      const status = document.getElementById("status");
+      const outputCard = document.getElementById("outputCard");
+      const reportBox = document.getElementById("reportBox");
+
+      if (!topic) return;
+      btn.disabled = true;
+      status.textContent = "Running 5 agents... this may take 30-90 seconds.";
+      outputCard.style.display = "none";
+
+      try {
+        const res = await fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ topic, audience })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Request failed");
+        reportBox.textContent = data.report_markdown;
+        outputCard.style.display = "block";
+        status.textContent = "Completed. Saved file: " + data.report_file;
+      } catch (err) {
+        status.textContent = "Error: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
